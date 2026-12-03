@@ -147,3 +147,24 @@ export interface CartItem {
   exerciseId: string;
   parts: string[];
 }
+
+export interface ExerciseListSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  createdAt: string;
+  updatedAt: string;
+  exerciseCount: number;
+  partCount: number;
+}
+
+export interface ExerciseListItem {
+  id: number;
+  exerciseId: string;
+  parts: string[];
+  position: number;
+}
+
+export interface ExerciseListDetail extends ExerciseListSummary {
+  items: ExerciseListItem[];
+}

@@ -1,4 +1,4 @@
-import { Plus, X } from 'lucide-react';
+import { ListPlus, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { EditableCrop } from '../../components/EditableCrop';
@@ -18,6 +18,7 @@ export function PreviewPanel({
   sectionTitle,
   initialParts,
   onAdd,
+  onAddToList,
   onClose,
 }: {
   exercise: Exercise;
@@ -26,6 +27,7 @@ export function PreviewPanel({
   sectionTitle: string;
   initialParts: string[];
   onAdd: (parts: string[]) => void;
+  onAddToList: (parts: string[]) => void;
   onClose: () => void;
 }) {
   const [parts, setParts] = useState<string[]>(
@@ -130,6 +132,15 @@ export function PreviewPanel({
           </p>
           <div className={s.footActions}>
             <SubjectTag subjectId={exercise.subject} name={subjectName} />
+            <button
+              type="button"
+              className={cx(u.btn, u.secondary)}
+              onClick={() => onAddToList(parts)}
+              disabled={exercise.parts.length > 0 && parts.length === 0}
+            >
+              <ListPlus size={18} strokeWidth={2} aria-hidden="true" />
+              Ajouter à une liste
+            </button>
             <button
               type="button"
               className={cx(u.btn, u.accent)}

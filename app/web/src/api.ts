@@ -2,6 +2,8 @@ import type {
   Catalog,
   CropUpdate,
   Exercise,
+  ExerciseListDetail,
+  ExerciseListSummary,
   PdfPage,
   Rect,
   ResolveNumbersResult,
@@ -99,6 +101,52 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ elapsedMs }),
     });
+  },
+
+  lists(): Promise<{ lists: ExerciseListSummary[] }> {
+    return request('/api/lists');
+  },
+
+  list(id: string): Promise<ExerciseListDetail> {
+    return request(`/api/lists/${encodeURIComponent(id)}`);
+  },
+
+  createList(body: {
+    name: string;
+    description?: string | null;
+    items?: { exerciseId: string; parts: string[] }[];
+  }): Promise<ExerciseListDetail> {
+    return post('/api/lists', body);
+  },
+
+  updateList(
+    id: string,
+    body: { name?: string; description?: string | null; itemIds?: number[] },
+  ): Promise<ExerciseListDetail> {
+    return request(`/api/lists/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
+  },
+
+  deleteList(id: string): Promise<{ ok: boolean }> {
+    return request(`/api/lists/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  addListItem(id: string, body: { exerciseId: string; parts: string[] }): Promise<ExerciseListDetail> {
+    return post(`/api/lists/${encodeURIComponent(id)}/items`, body);
+  },
+
+  setListItemParts(id: string, itemId: number, parts: string[]): Promise<ExerciseListDetail> {
+    return request(`/api/lists/${encodeURIComponent(id)}/items/${itemId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ parts }),
+    });
+  },
+
+  removeListItem(id: string, itemId: number): Promise<ExerciseListDetail> {
+    return request(`/api/lists/${encodeURIComponent(id)}/items/${itemId}`, { method: 'DELETE' });
+  },
+
+  startListSession(id: string, mode: SessionMode): Promise<{ id: string }> {
+    return post(`/api/lists/${encodeURIComponent(id)}/sessions`, { mode });
   },
 
   resolveNumbers(body: { subject: string; input: string }): Promise<ResolveNumbersResult> {

@@ -596,3 +596,17 @@
     font-size: 15px;
   }
 }
+
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 8px 8px 14px;
+  border-radius: var(--radius-ctrl);
+  background: var(--mid-bg);
+  color: var(--mid);
+  font-size: 14px;
+  font-weight: 600;
+}

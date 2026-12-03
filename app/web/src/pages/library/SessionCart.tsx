@@ -1,4 +1,4 @@
-import { GripVertical, Trash2, X } from 'lucide-react';
+import { FolderOpen, GripVertical, ListPlus, Trash2, X } from 'lucide-react';
 import { useId, useState } from 'react';
 
 import { Kbd, Segmented } from '../../components/ui';
@@ -21,6 +21,8 @@ export function SessionCart({
   variant = 'column',
   onClose,
   onRequestClear,
+  onSaveList,
+  onLoadList,
 }: {
   catalog: Catalog;
   onStart: () => void;
@@ -30,6 +32,9 @@ export function SessionCart({
   onClose?: () => void;
   /** Demande de vidage : la page affiche la confirmation (même logique que la barre d'outils). */
   onRequestClear: () => void;
+  /** Ouvre la boîte « Enregistrer comme liste » (la page la porte, comme pour la confirmation). */
+  onSaveList: () => void;
+  onLoadList: () => void;
 }) {
   const { items, mode, setMode, removeExercise, togglePart, move, count, partCount } = useCart();
   const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -84,6 +89,17 @@ export function SessionCart({
           ) : null}
         </div>
       </header>
+
+      <div className={s.listActions}>
+        <button type="button" className={cx(u.btn, u.ghost)} onClick={onLoadList}>
+          <FolderOpen size={16} strokeWidth={2} aria-hidden="true" />
+          Charger une liste
+        </button>
+        <button type="button" className={cx(u.btn, u.ghost)} onClick={onSaveList} disabled={count === 0}>
+          <ListPlus size={16} strokeWidth={2} aria-hidden="true" />
+          Enregistrer comme liste
+        </button>
+      </div>
 
       <div className={s.items} role="list">
         {rows.length === 0 ? (

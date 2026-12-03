@@ -16,6 +16,9 @@ export function AppBar() {
           <NavLink to="/" end className={({ isActive }) => cx(s.link, isActive && s.active)}>
             Bibliothèque
           </NavLink>
+          <NavLink to="/listes" className={({ isActive }) => cx(s.link, isActive && s.active)}>
+            Listes
+          </NavLink>
           <NavLink to="/import" className={({ isActive }) => cx(s.link, isActive && s.active)}>
             Import
           </NavLink>

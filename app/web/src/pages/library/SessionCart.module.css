@@ -25,6 +25,13 @@
   gap: 4px;
 }
 
+.listActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 12px 8px;
+}
+
 .items {
   display: flex;
   flex-direction: column;
