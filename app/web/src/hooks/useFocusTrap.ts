@@ -27,6 +27,8 @@ export function useFocusTrap(active: boolean, ref: RefObject<HTMLElement | null>
       if (event.key !== 'Tab') return;
       // Une boîte de dialogue native (éditeur de recadrage) gère son propre focus.
       if (document.querySelector('dialog[open]')) return;
+      // Un autre calque empilé (confirmation au-dessus du tiroir) a le focus.
+      if (!node!.contains(document.activeElement)) return;
       const items = focusables();
       if (items.length === 0) {
         event.preventDefault();

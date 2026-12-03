@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="33 44 300 300">
+<style>
+  .barre { fill: #BFEAFB; }
+  .m { stroke: #14181B; }
+  @media (prefers-color-scheme: dark) {
+    .barre { fill: #123447; }
+    .m { stroke: #E8ECEE; }
+  }
+</style>
+<rect class="barre" x="45.89" y="280.8" width="274.97" height="57.6"/>
+<g transform="translate(59.4 90) scale(1.8)"><path class="m" d="M 17 100 V 25.0 A 25.0 25.0 0 0 1 67 25.0 V 100 M 67 25.0 A 25.0 25.0 0 0 1 117 25.0 V 100" fill="none" stroke-width="34"/></g>
+</svg>

@@ -20,6 +20,7 @@ export function SessionCart({
   startError,
   variant = 'column',
   onClose,
+  onRequestClear,
 }: {
   catalog: Catalog;
   onStart: () => void;
@@ -27,8 +28,10 @@ export function SessionCart({
   startError: string | null;
   variant?: 'column' | 'drawer';
   onClose?: () => void;
+  /** Demande de vidage : la page affiche la confirmation (même logique que la barre d'outils). */
+  onRequestClear: () => void;
 }) {
-  const { items, mode, setMode, removeExercise, togglePart, clear, move, count, partCount } = useCart();
+  const { items, mode, setMode, removeExercise, togglePart, move, count, partCount } = useCart();
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [notice, setNotice] = useState('');
   const headingId = useId();
@@ -62,8 +65,9 @@ export function SessionCart({
           <button
             type="button"
             className={cx(u.btn, u.ghost)}
-            onClick={clear}
+            onClick={onRequestClear}
             disabled={count === 0}
+            aria-label="Vider la session"
           >
             <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
             Vider

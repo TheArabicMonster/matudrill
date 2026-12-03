@@ -210,8 +210,20 @@
   max-width: 360px;
 }
 
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
 .cartToggle {
   display: none;
+}
+
+.clearBtn {
+  display: none;
+  flex: none;
 }
 
 .groups {
@@ -430,7 +442,13 @@
 
   .cartToggle {
     display: inline-flex;
-    margin-left: auto;
+  }
+
+  /* Le bouton « Vider » de la toolbar accompagne « Session (N) » : comme lui, il
+   * n'apparaît que quand la colonne Session est masquée (≤ 1199 px). Au-delà,
+   * vider se fait depuis l'en-tête du panneau Session, déjà visible. */
+  .clearBtn {
+    display: inline-flex;
   }
 
   .search {
@@ -516,6 +534,10 @@
 
   .search {
     flex-basis: 100%;
+  }
+
+  .actions {
+    flex: 1 1 100%;
   }
 
   .cartToggle {

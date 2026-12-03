@@ -1,8 +1,9 @@
-import { Eye, Search } from 'lucide-react';
+import { Eye, Search, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { api } from '../../api';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState, ErrorState, Kbd, Skeleton, SkeletonList, StatusPill, STATUS_META } from '../../components/ui';
 import u from '../../components/ui.module.css';
 import { useAsync, useDocumentTitle } from '../../hooks/useAsync';
@@ -82,9 +83,11 @@ export function LibraryPage() {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const [confirmClear, setConfirmClear] = useState(false);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
+  const cartToggleRef = useRef<HTMLButtonElement>(null);
   useFocusTrap(drawerOpen, drawerRef);
 
   const { apply } = useCrops();
@@ -151,6 +154,26 @@ export function LibraryPage() {
     }
   }, [byId, cart.count, cart.items, cart.mode, navigate, starting]);
 
+  // Vidage confirmé : le bouton d'origine est maintenant désactivé, on rend donc
+  // le focus à un élément voisin encore actif (après le nettoyage du piège à focus).
+  const confirmClearCart = useCallback(() => {
+    const removed = cart.count;
+    cart.clear();
+    setConfirmClear(false);
+    setAnnouncement(
+      `Session vidée : ${removed} ${removed > 1 ? 'exercices retirés' : 'exercice retiré'}.`,
+    );
+    window.setTimeout(() => {
+      const toggle = cartToggleRef.current;
+      const target =
+        drawerRef.current ??
+        (toggle && toggle.getClientRects().length > 0 ? toggle : null) ??
+        document.querySelector<HTMLElement>('[data-exercise-id]') ??
+        searchRef.current;
+      target?.focus();
+    }, 0);
+  }, [cart]);
+
   const startRef = useRef(startSession);
   startRef.current = startSession;
 
@@ -158,7 +181,7 @@ export function LibraryPage() {
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
       const typing = target?.closest('input, textarea, select, [contenteditable="true"]');
-      const inDialog = target?.closest('[role="dialog"], dialog') || document.querySelector('dialog[open]');
+      const inDialog = target?.closest('[role="dialog"], [role="alertdialog"], dialog') || document.querySelector('dialog[open]');
 
       if (event.key === '/' && !typing && !inDialog) {
         event.preventDefault();
@@ -167,6 +190,11 @@ export function LibraryPage() {
       }
 
       if (event.key === 'Escape') {
+        if (confirmClear) {
+          event.preventDefault();
+          setConfirmClear(false);
+          return;
+        }
         if (drawerOpen) {
           event.preventDefault();
           setDrawerOpen(false);
@@ -182,7 +210,7 @@ export function LibraryPage() {
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [drawerOpen]);
+  }, [drawerOpen, confirmClear]);
 
   function toggleStatus(status: Status) {
     setStatusFilter((current) => {
@@ -267,6 +295,7 @@ export function LibraryPage() {
       onStart={() => void startSession()}
       starting={starting}
       startError={startError}
+      onRequestClear={() => setConfirmClear(true)}
     />
   );
 
@@ -368,9 +397,30 @@ export function LibraryPage() {
                 onChange={(event) => setQuery(event.target.value)}
               />
             </div>
-            <button type="button" className={cx(u.btn, u.secondary, s.cartToggle)} onClick={() => setDrawerOpen(true)}>
-              Session ({cart.count})
-            </button>
+            <div className={s.actions}>
+              <button
+                type="button"
+                ref={cartToggleRef}
+                className={cx(u.btn, u.secondary, s.cartToggle)}
+                onClick={() => setDrawerOpen(true)}
+              >
+                Session ({cart.count})
+              </button>
+              <button
+                type="button"
+                className={cx(u.btn, u.secondary, s.clearBtn)}
+                onClick={() => setConfirmClear(true)}
+                disabled={cart.count === 0}
+                aria-label={
+                  cart.count === 0
+                    ? 'Vider la session (déjà vide)'
+                    : `Vider la session (${cart.count} ${cart.count > 1 ? 'exercices' : 'exercice'})`
+                }
+              >
+                <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
+                Vider
+              </button>
+            </div>
           </div>
 
           <AddByNumber
@@ -468,10 +518,24 @@ export function LibraryPage() {
               starting={starting}
               startError={startError}
               variant="drawer"
+              onRequestClear={() => setConfirmClear(true)}
               onClose={() => setDrawerOpen(false)}
             />
           </div>
         </div>
+      ) : null}
+
+      {confirmClear ? (
+        <ConfirmDialog
+          title="Vider la session ?"
+          confirmLabel="Vider la session"
+          onConfirm={confirmClearCart}
+          onCancel={() => setConfirmClear(false)}
+        >
+          {cart.count > 1
+            ? `Les ${cart.count} exercices sélectionnés seront retirés de la session. Cette action est irréversible.`
+            : 'L’exercice sélectionné sera retiré de la session. Cette action est irréversible.'}
+        </ConfirmDialog>
       ) : null}
 
       {previewExercise ? (
