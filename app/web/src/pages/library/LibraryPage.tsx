@@ -1,18 +1,21 @@
-import { Eye, Search } from 'lucide-react';
+import { Eye, Search, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { api } from '../../api';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ListDialog } from '../../components/ListDialog';
 import { EmptyState, ErrorState, Kbd, Skeleton, SkeletonList, StatusPill, STATUS_META } from '../../components/ui';
 import u from '../../components/ui.module.css';
 import { useAsync, useDocumentTitle } from '../../hooks/useAsync';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { cx } from '../../lib/cx';
 import { formatPages, formatShortDate } from '../../lib/format';
+import { SEED_PARAM, applySeed, decodeSeed, droppedMessage } from '../../lib/seed';
 import { formatDuration } from '../../lib/timer';
 import { useCart } from '../../state/cart';
 import { useCrops } from '../../state/crops';
-import type { Catalog, Exercise, Status } from '../../types';
+import type { Catalog, Exercise, ExerciseListDetail, Status } from '../../types';
 import { AddByNumber } from './AddByNumber';
 import { EmptyLibrary } from './EmptyLibrary';
 import { PreviewPanel } from './PreviewPanel';
@@ -82,9 +85,17 @@ export function LibraryPage() {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [listDialog, setListDialog] = useState<
+    { kind: 'save' } | { kind: 'load' } | { kind: 'add'; exercise: Exercise; parts: string[] } | null
+  >(null);
+  const [seedNotice, setSeedNotice] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const seededRef = useRef(false);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
+  const cartToggleRef = useRef<HTMLButtonElement>(null);
   useFocusTrap(drawerOpen, drawerRef);
 
   const { apply } = useCrops();
@@ -120,6 +131,57 @@ export function LibraryPage() {
     [catalog],
   );
 
+  // Lien de session : le panier est pré-rempli une seule fois, puis l'URL est
+  // nettoyée pour qu'un rafraîchissement ne réinitialise pas une session en cours.
+  useEffect(() => {
+    if (!catalog || seededRef.current) return;
+    const raw = searchParams.get(SEED_PARAM);
+    if (raw === null) return;
+    seededRef.current = true;
+
+    const seed = decodeSeed(raw);
+    if (seed) {
+      const applied = applySeed(seed, byId);
+      if (applied.items.length > 0) {
+        cart.replaceItems(applied.items);
+        cart.setMode(applied.mode);
+        setAnnouncement(
+          `Lien ouvert : ${applied.items.length} ${applied.items.length > 1 ? 'exercices' : 'exercice'} dans la session.`,
+        );
+        setSeedNotice(applied.dropped > 0 ? droppedMessage(applied.dropped) : null);
+      } else {
+        setSeedNotice(
+          applied.dropped > 0
+            ? `${droppedMessage(applied.dropped)} Rien à ouvrir : voici la bibliothèque.`
+            : 'Ce lien ne contient aucun exercice.',
+        );
+      }
+    } else {
+      setSeedNotice('Ce lien est illisible. Voici la bibliothèque.');
+    }
+
+    const next = new URLSearchParams(searchParams);
+    next.delete(SEED_PARAM);
+    setSearchParams(next, { replace: true });
+  }, [byId, cart, catalog, searchParams, setSearchParams]);
+
+  const loadList = useCallback(
+    (list: ExerciseListDetail) => {
+      const items = list.items.flatMap((item) => {
+        const exercise = byId.get(item.exerciseId);
+        if (!exercise) return [];
+        const labels = exercise.parts.map((part) => part.label);
+        const parts = labels.filter((label) => item.parts.includes(label));
+        if (labels.length > 0 && parts.length === 0) return [];
+        return [{ exerciseId: exercise.id, parts }];
+      });
+      cart.replaceItems(items);
+      const skipped = list.items.length - items.length;
+      setSeedNotice(skipped > 0 ? droppedMessage(skipped).replace('du lien', 'de la liste') : null);
+    },
+    [byId, cart],
+  );
+
   const preview = previewId ? byId.get(previewId) : undefined;
   const previewExercise = preview && catalog ? apply(preview) : undefined;
 
@@ -151,6 +213,26 @@ export function LibraryPage() {
     }
   }, [byId, cart.count, cart.items, cart.mode, navigate, starting]);
 
+  // Vidage confirmé : le bouton d'origine est maintenant désactivé, on rend donc
+  // le focus à un élément voisin encore actif (après le nettoyage du piège à focus).
+  const confirmClearCart = useCallback(() => {
+    const removed = cart.count;
+    cart.clear();
+    setConfirmClear(false);
+    setAnnouncement(
+      `Session vidée : ${removed} ${removed > 1 ? 'exercices retirés' : 'exercice retiré'}.`,
+    );
+    window.setTimeout(() => {
+      const toggle = cartToggleRef.current;
+      const target =
+        drawerRef.current ??
+        (toggle && toggle.getClientRects().length > 0 ? toggle : null) ??
+        document.querySelector<HTMLElement>('[data-exercise-id]') ??
+        searchRef.current;
+      target?.focus();
+    }, 0);
+  }, [cart]);
+
   const startRef = useRef(startSession);
   startRef.current = startSession;
 
@@ -158,7 +240,7 @@ export function LibraryPage() {
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
       const typing = target?.closest('input, textarea, select, [contenteditable="true"]');
-      const inDialog = target?.closest('[role="dialog"], dialog') || document.querySelector('dialog[open]');
+      const inDialog = target?.closest('[role="dialog"], [role="alertdialog"], dialog') || document.querySelector('dialog[open]');
 
       if (event.key === '/' && !typing && !inDialog) {
         event.preventDefault();
@@ -167,6 +249,11 @@ export function LibraryPage() {
       }
 
       if (event.key === 'Escape') {
+        if (confirmClear) {
+          event.preventDefault();
+          setConfirmClear(false);
+          return;
+        }
         if (drawerOpen) {
           event.preventDefault();
           setDrawerOpen(false);
@@ -182,7 +269,7 @@ export function LibraryPage() {
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [drawerOpen]);
+  }, [drawerOpen, confirmClear]);
 
   function toggleStatus(status: Status) {
     setStatusFilter((current) => {
@@ -267,6 +354,9 @@ export function LibraryPage() {
       onStart={() => void startSession()}
       starting={starting}
       startError={startError}
+      onRequestClear={() => setConfirmClear(true)}
+      onSaveList={() => setListDialog({ kind: 'save' })}
+      onLoadList={() => setListDialog({ kind: 'load' })}
     />
   );
 
@@ -368,9 +458,30 @@ export function LibraryPage() {
                 onChange={(event) => setQuery(event.target.value)}
               />
             </div>
-            <button type="button" className={cx(u.btn, u.secondary, s.cartToggle)} onClick={() => setDrawerOpen(true)}>
-              Session ({cart.count})
-            </button>
+            <div className={s.actions}>
+              <button
+                type="button"
+                ref={cartToggleRef}
+                className={cx(u.btn, u.secondary, s.cartToggle)}
+                onClick={() => setDrawerOpen(true)}
+              >
+                Session ({cart.count})
+              </button>
+              <button
+                type="button"
+                className={cx(u.btn, u.secondary, s.clearBtn)}
+                onClick={() => setConfirmClear(true)}
+                disabled={cart.count === 0}
+                aria-label={
+                  cart.count === 0
+                    ? 'Vider la session (déjà vide)'
+                    : `Vider la session (${cart.count} ${cart.count > 1 ? 'exercices' : 'exercice'})`
+                }
+              >
+                <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
+                Vider
+              </button>
+            </div>
           </div>
 
           <AddByNumber
@@ -388,6 +499,20 @@ export function LibraryPage() {
           <p className="visually-hidden" aria-live="polite">
             {announcement}
           </p>
+
+          {seedNotice ? (
+            <div className={s.notice} role="status">
+              <span>{seedNotice}</span>
+              <button
+                type="button"
+                className={cx(u.btn, u.ghost, u.iconOnly)}
+                onClick={() => setSeedNotice(null)}
+                aria-label="Fermer le message"
+              >
+                <X size={16} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
 
           {groups.length === 0 ? (
             <div className={s.noResults}>
@@ -468,10 +593,26 @@ export function LibraryPage() {
               starting={starting}
               startError={startError}
               variant="drawer"
+              onRequestClear={() => setConfirmClear(true)}
+              onSaveList={() => setListDialog({ kind: 'save' })}
+              onLoadList={() => setListDialog({ kind: 'load' })}
               onClose={() => setDrawerOpen(false)}
             />
           </div>
         </div>
+      ) : null}
+
+      {confirmClear ? (
+        <ConfirmDialog
+          title="Vider la session ?"
+          confirmLabel="Vider la session"
+          onConfirm={confirmClearCart}
+          onCancel={() => setConfirmClear(false)}
+        >
+          {cart.count > 1
+            ? `Les ${cart.count} exercices sélectionnés seront retirés de la session. Cette action est irréversible.`
+            : 'L’exercice sélectionné sera retiré de la session. Cette action est irréversible.'}
+        </ConfirmDialog>
       ) : null}
 
       {previewExercise ? (
@@ -500,7 +641,46 @@ export function LibraryPage() {
               `Exercice ${previewExercise.number} ajouté à la session${parts.length > 0 ? ` avec ${parts.length} ${parts.length > 1 ? 'sous-questions' : 'sous-question'}` : ''}.`,
             );
           }}
+          onAddToList={(parts) => setListDialog({ kind: 'add', exercise: previewExercise, parts })}
           onClose={closePreview}
+        />
+      ) : null}
+
+      {listDialog?.kind === 'save' ? (
+        <ListDialog
+          kind="save"
+          items={cart.items}
+          onClose={() => setListDialog(null)}
+          onDone={(message) => {
+            setListDialog(null);
+            setAnnouncement(message);
+          }}
+        />
+      ) : null}
+      {listDialog?.kind === 'load' ? (
+        <ListDialog
+          kind="load"
+          hasCart={cart.count > 0}
+          onLoad={loadList}
+          onClose={() => setListDialog(null)}
+          onDone={(message) => {
+            setListDialog(null);
+            setDrawerOpen(false);
+            setAnnouncement(message);
+          }}
+        />
+      ) : null}
+      {listDialog?.kind === 'add' ? (
+        <ListDialog
+          kind="add"
+          exerciseId={listDialog.exercise.id}
+          exerciseNumber={listDialog.exercise.number}
+          parts={listDialog.parts}
+          onClose={() => setListDialog(null)}
+          onDone={(message) => {
+            setListDialog(null);
+            setAnnouncement(message);
+          }}
         />
       ) : null}
     </main>
@@ -565,7 +745,7 @@ function ExerciseRow({
         <StatusPill status={exercise.status} />
       </span>
       <span className={cx(s.attempt, !lastAttempt && s.attemptMuted)}>
-        <span className={s.attemptLine}>{lastAttempt ? `Tenté le ${lastAttempt}` : 'Pas encore tenté'}</span>
+        <span className={s.attemptLine}>{lastAttempt ? `Tenté le ${lastAttempt}` : 'Pas tenté'}</span>
         {lastDuration ? <span className={s.attemptLine}>· {lastDuration}</span> : null}
       </span>
       <button

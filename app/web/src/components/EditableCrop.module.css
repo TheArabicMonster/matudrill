@@ -52,7 +52,6 @@
 
 .triggerInline {
   position: static;
-  opacity: 1;
 }
 
 .triggerLabel {
@@ -105,8 +104,9 @@
 }
 
 /* Écran tactile : pas de survol, donc le bouton reste visible ; il passe
-   SOUS l'image (dans le flux) pour ne jamais masquer l'énoncé. Cible 44 px. */
-@media (hover: none), (max-width: 899px) {
+   SOUS l'image (dans le flux) pour ne jamais masquer l'énoncé. Cible 44 px.
+   Un écran étroit avec pointeur garde le comportement au survol. */
+@media (hover: none) {
   .imageWrap {
     display: flex;
     flex-direction: column;

@@ -90,6 +90,7 @@ describe('migration du chronomètre', () => {
       mode: 'step',
       createdAt: '2026-11-20T10:00:00Z',
       finishedAt: null,
+      listId: null,
       totalElapsedMs: 0,
       items: [{ exerciseId: 'algebre-1.1', parts: ['a'], position: 0, elapsedMs: 0 }],
     });

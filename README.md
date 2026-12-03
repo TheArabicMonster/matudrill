@@ -61,6 +61,30 @@ npm test           # tests serveur et front (Vitest)
 npm run typecheck
 ```
 
+## Listes et liens de session
+
+**Listes** : une sélection d'exercices nommée, gardée dans la base (« Test 3
+algèbre »). On les crée depuis la bibliothèque (« Enregistrer comme liste »
+dans la session, « Ajouter à une liste » dans l'aperçu) ou depuis la page
+*Listes*, qui permet aussi de réordonner, retirer des exercices ou des
+sous-questions, et lancer une session. API : `/api/lists…`.
+
+**Liens signés** : `POST /api/links` avec
+`{"items":[{"exerciseId":"algebre-7.49","parts":["c","d"]}],"mode":"step","ttlDays":30}`
+renvoie `{ "url": ".../s/<jeton>", "expiresAt": "…" }`. Ouvrir le lien pré-remplit
+la session de la bibliothèque (rejouable, rien n'est figé en base). Le jeton
+est signé en HMAC-SHA256 avec `LINK_SECRET` (16 caractères au moins, le serveur
+refuse de démarrer sans) ; `PUBLIC_URL` donne l'adresse des liens.
+
+En production, `/s/*` passe devant le basic auth de Caddy. L'application pose un
+cookie `matudrill_link` (12 h) que Caddy accepte à la place du basic auth ; le
+serveur n'ouvre alors que le front et les routes d'étude (catalogue, sessions,
+évaluations). Import, recadrage, listes et création de liens restent derrière le
+basic auth. `/s/end` efface le cookie.
+
+Les secrets de déploiement vivent dans `.env.prod` (ignoré par git), lu par
+`ecosystem.config.cjs`.
+
 ## Produire ses propres données
 
 Prérequis : Python 3.13, [uv](https://docs.astral.sh/uv/), et les PDF dans

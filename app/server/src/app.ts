@@ -7,6 +7,19 @@ import type { Context } from 'hono';
 
 import { applyCropOverrides, lookupSlot, parseSlot } from './crops.js';
 import { Store } from './db.js';
+import {
+  DEFAULT_TTL_DAYS,
+  LINK_COOKIE,
+  LINK_COOKIE_MAX_AGE_S,
+  MAX_TTL_DAYS,
+  MIN_SECRET_LENGTH,
+  clearLinkCookie,
+  isLinkScopeAllowed,
+  linkCookie,
+  readCookie,
+  signLink,
+  verifyLink,
+} from './links.js';
 import { PAGE_DPI, PdfError, PdfService } from './pdf.js';
 import { resolveNumbers } from './resolve-numbers.js';
 import { deriveStatus } from './status.js';
@@ -33,6 +46,10 @@ export interface AppDeps {
   appDataDir?: string;
   /** Dossier du front compilé. Absent en test : l'API seule est servie. */
   webDist?: string;
+  /** Secret HMAC des liens de session. Absent : les liens sont désactivés. */
+  linkSecret?: string;
+  /** Adresse publique du site, pour les URL de liens (défaut : déduite de la requête). */
+  publicUrl?: string;
 }
 
 type MergedExercise = Exercise & {
@@ -140,6 +157,69 @@ function exerciseStatusAfterAttempt(store: Store, exercise: Exercise): Status {
   return deriveStatus(rows.map((row) => row.result));
 }
 
+function cleanParts(exercise: Exercise, raw: unknown): string[] {
+  const wanted = new Set(Array.isArray(raw) ? raw.filter((part): part is string => typeof part === 'string') : []);
+  return exercise.parts.map((part) => part.label).filter((label) => wanted.has(label));
+}
+
+type ItemsResult =
+  | { ok: true; items: SessionItemInput[] }
+  | { ok: false; status: 400 | 404; message: string };
+
+/**
+ * Valide une sélection d'exercices (session, lien, liste) contre le catalogue :
+ * sous-questions inconnues ignorées, remises dans l'ordre du catalogue.
+ */
+function resolveItems(catalog: Catalog, rawItems: unknown, emptyMessage: string): ItemsResult {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) return { ok: false, status: 400, message: emptyMessage };
+  const items: SessionItemInput[] = [];
+  for (const raw of rawItems) {
+    if (!isRecord(raw) || typeof raw.exerciseId !== 'string') {
+      return { ok: false, status: 400, message: 'Exercice invalide dans la sélection.' };
+    }
+    const exercise = catalog.exercises.find((item) => item.id === raw.exerciseId);
+    if (!exercise) return { ok: false, status: 404, message: `Exercice inconnu : ${raw.exerciseId}.` };
+    const parts = cleanParts(exercise, raw.parts);
+    if (exercise.parts.length > 0 && parts.length === 0) {
+      return {
+        ok: false,
+        status: 400,
+        message: `Choisis au moins une sous-question pour l'exercice ${exercise.number}.`,
+      };
+    }
+    items.push({ exerciseId: exercise.id, parts });
+  }
+  return { ok: true, items };
+}
+
+function parseMode(value: unknown, fallback: SessionMode | null): SessionMode | null {
+  if (value === undefined || value === null) return fallback;
+  return value === 'step' || value === 'all' ? value : null;
+}
+
+const MAX_LIST_NAME = 120;
+const MAX_LIST_DESCRIPTION = 500;
+
+function parseListName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const name = value.trim();
+  return name.length > 0 && name.length <= MAX_LIST_NAME ? name : null;
+}
+
+/** `undefined` : champ absent ; `null` : description vide ou invalide. */
+function parseListDescription(value: unknown): string | null | undefined | false {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'string') return false;
+  const text = value.trim();
+  if (text.length > MAX_LIST_DESCRIPTION) return false;
+  return text.length > 0 ? text : null;
+}
+
+function linkPage(title: string, message: string): string {
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1.25rem;color:#222}h1{font-size:1.25rem}</style></head><body><h1>${title}</h1><p>${message}</p></body></html>`;
+}
+
 export function createApp(deps: AppDeps): Hono {
   const { getCatalog, store, dataDir } = deps;
   const appDataDir = deps.appDataDir ?? resolve(dataDir, '..', 'app-data');
@@ -164,6 +244,96 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: 'Erreur du serveur. Réessaie.' }, 500);
     }
     return c.text('Erreur du serveur', 500);
+  });
+
+  const linkSecret = deps.linkSecret && deps.linkSecret.length >= MIN_SECRET_LENGTH ? deps.linkSecret : null;
+
+  function isSecure(c: Context): boolean {
+    if (deps.publicUrl) return deps.publicUrl.startsWith('https://');
+    return c.req.header('x-forwarded-proto') === 'https';
+  }
+
+  function publicOrigin(c: Context): string {
+    if (deps.publicUrl) return deps.publicUrl.replace(/\/+$/, '');
+    const host = c.req.header('x-forwarded-host') ?? c.req.header('host');
+    const proto = c.req.header('x-forwarded-proto') ?? 'http';
+    return host ? `${proto}://${host}` : new URL(c.req.url).origin;
+  }
+
+  /**
+   * Caddy pose `X-Link-Scope: 1` sur les requêtes qui n'ont passé que le
+   * cookie de lien (jamais le basic auth) et le retire de toutes les autres.
+   * Dans ce mode, le cookie doit porter un jeton valide et seules les routes
+   * d'étude sont ouvertes.
+   */
+  app.use('*', async (c, next) => {
+    if (c.req.header('x-link-scope') !== '1') return next();
+    const token = readCookie(c.req.header('cookie'), LINK_COOKIE);
+    const verified = linkSecret && token ? verifyLink(token, linkSecret) : null;
+    if (!verified || !verified.ok) {
+      c.header('Set-Cookie', clearLinkCookie(isSecure(c)));
+      c.header('Cache-Control', 'no-store');
+      return c.json({ error: 'Ce lien a expiré. Rouvre-le depuis ta liste, ou recharge la page.' }, 401);
+    }
+    if (!isLinkScopeAllowed(c.req.method, c.req.path)) {
+      return c.json({ error: 'Cette action demande de te connecter normalement.' }, 403);
+    }
+    return next();
+  });
+
+  // Fin d'accès par lien : efface le cookie et revient à la bibliothèque.
+  app.get('/s/end', (c) => {
+    c.header('Set-Cookie', clearLinkCookie(isSecure(c)));
+    c.header('Cache-Control', 'no-store');
+    return c.redirect('/', 302);
+  });
+
+  // Ouverture d'un lien : on vérifie la signature, on pose le cookie, puis on
+  // renvoie vers la bibliothèque avec la sélection à pré-remplir.
+  app.get('/s/:token', (c) => {
+    c.header('Cache-Control', 'no-store');
+    c.header('Referrer-Policy', 'no-referrer');
+    if (!linkSecret) {
+      return c.html(linkPage('Liens désactivés', 'Ce serveur n’a pas de secret de lien configuré.'), 503);
+    }
+    const token = c.req.param('token');
+    const verified = verifyLink(token, linkSecret);
+    if (!verified.ok) {
+      if (verified.reason === 'expired') {
+        return c.html(linkPage('Lien expiré', 'Ce lien n’est plus valable. Demande-en un nouveau.'), 410);
+      }
+      return c.html(linkPage('Lien invalide', 'Ce lien est incomplet ou a été modifié.'), 400);
+    }
+    const remaining = verified.payload.exp - Math.floor(Date.now() / 1000);
+    c.header('Set-Cookie', linkCookie(token, Math.min(LINK_COOKIE_MAX_AGE_S, remaining), isSecure(c)));
+    return c.redirect(`/?session=${verified.encodedPayload}`, 302);
+  });
+
+  app.post('/api/links', async (c) => {
+    if (!linkSecret) return c.json({ error: 'Les liens ne sont pas configurés sur ce serveur.' }, 503);
+    const body = await readBody(c);
+    if (!body) return invalid(c, 'Corps de requête invalide.');
+
+    const mode = parseMode(body.mode, 'step');
+    if (!mode) return invalid(c, 'Mode attendu : step ou all.');
+
+    let ttlDays = DEFAULT_TTL_DAYS;
+    if (body.ttlDays !== undefined && body.ttlDays !== null) {
+      if (typeof body.ttlDays !== 'number' || !Number.isInteger(body.ttlDays) || body.ttlDays < 1 || body.ttlDays > MAX_TTL_DAYS) {
+        return invalid(c, `Durée attendue : un nombre de jours entre 1 et ${MAX_TTL_DAYS}.`);
+      }
+      ttlDays = body.ttlDays;
+    }
+
+    const resolved = resolveItems(getCatalog(), body.items, 'Ajoute au moins un exercice au lien.');
+    if (!resolved.ok) return c.json({ error: resolved.message }, resolved.status);
+
+    const exp = Math.floor(Date.now() / 1000) + ttlDays * 86400;
+    const token = signLink({ v: 1, mode, items: resolved.items, exp }, linkSecret);
+    return c.json(
+      { url: `${publicOrigin(c)}/s/${token}`, expiresAt: new Date(exp * 1000).toISOString() },
+      201,
+    );
   });
 
   app.get('/api/health', (c) => c.json({ ok: true }));
@@ -233,32 +403,10 @@ export function createApp(deps: AppDeps): Hono {
     const mode = body.mode;
     if (mode !== 'step' && mode !== 'all') return invalid(c, 'Mode attendu : step ou all.');
 
-    if (!Array.isArray(body.items) || body.items.length === 0) {
-      return invalid(c, 'Ajoute au moins un exercice à la session.');
-    }
+    const resolved = resolveItems(getCatalog(), body.items, 'Ajoute au moins un exercice à la session.');
+    if (!resolved.ok) return c.json({ error: resolved.message }, resolved.status);
 
-    const catalog = getCatalog();
-    const items: SessionItemInput[] = [];
-
-    for (const raw of body.items) {
-      if (!isRecord(raw) || typeof raw.exerciseId !== 'string') {
-        return invalid(c, 'Exercice invalide dans la session.');
-      }
-      const exercise = catalog.exercises.find((item) => item.id === raw.exerciseId);
-      if (!exercise) return notFound(c, `Exercice inconnu : ${raw.exerciseId}.`);
-
-      const rawParts = Array.isArray(raw.parts) ? raw.parts : [];
-      const parts = rawParts.filter(
-        (part): part is string => typeof part === 'string' && exercise.parts.some((item) => item.label === part),
-      );
-
-      if (exercise.parts.length > 0 && parts.length === 0) {
-        return invalid(c, `Choisis au moins une sous-question pour l'exercice ${exercise.number}.`);
-      }
-      items.push({ exerciseId: exercise.id, parts });
-    }
-
-    const session = store.createSession(mode as SessionMode, items);
+    const session = store.createSession(mode as SessionMode, resolved.items);
     return c.json({ id: session.id, mode: session.mode, createdAt: session.createdAt }, 201);
   });
 
@@ -471,6 +619,150 @@ export function createApp(deps: AppDeps): Hono {
       manualSlots: merged.manualSlots,
       exercise: merged,
     });
+  });
+
+  // ── Listes d'exercices nommées ─────────────────────────────────────────
+
+  function listNotFound(c: Context) {
+    return notFound(c, 'Liste inconnue.');
+  }
+
+  app.get('/api/lists', (c) => c.json({ lists: store.getLists() }));
+
+  app.post('/api/lists', async (c) => {
+    const body = await readBody(c);
+    if (!body) return invalid(c, 'Corps de requête invalide.');
+    const name = parseListName(body.name);
+    if (!name) return invalid(c, `Donne un nom à la liste (${MAX_LIST_NAME} caractères au plus).`);
+    const description = parseListDescription(body.description);
+    if (description === false) return invalid(c, `Description trop longue (${MAX_LIST_DESCRIPTION} caractères au plus).`);
+
+    let items: SessionItemInput[] = [];
+    if (body.items !== undefined && body.items !== null) {
+      if (Array.isArray(body.items) && body.items.length > 0) {
+        const resolved = resolveItems(getCatalog(), body.items, '');
+        if (!resolved.ok) return c.json({ error: resolved.message }, resolved.status);
+        // un exercice cité deux fois ne compte qu'une fois
+        const seen = new Set<string>();
+        items = resolved.items.filter((item) => !seen.has(item.exerciseId) && seen.add(item.exerciseId));
+      } else if (!Array.isArray(body.items)) {
+        return invalid(c, 'Exercices invalides.');
+      }
+    }
+
+    return c.json(store.createList(name, description ?? null, items), 201);
+  });
+
+  app.get('/api/lists/:id', (c) => {
+    const list = store.getList(c.req.param('id'));
+    return list ? c.json(list) : listNotFound(c);
+  });
+
+  app.put('/api/lists/:id', async (c) => {
+    const id = c.req.param('id');
+    if (!store.getList(id)) return listNotFound(c);
+    const body = await readBody(c);
+    if (!body) return invalid(c, 'Corps de requête invalide.');
+
+    const changes: { name?: string; description?: string | null } = {};
+    if (body.name !== undefined) {
+      const name = parseListName(body.name);
+      if (!name) return invalid(c, `Donne un nom à la liste (${MAX_LIST_NAME} caractères au plus).`);
+      changes.name = name;
+    }
+    const description = parseListDescription(body.description);
+    if (description === false) return invalid(c, `Description trop longue (${MAX_LIST_DESCRIPTION} caractères au plus).`);
+    if (description !== undefined) changes.description = description;
+
+    if (body.itemIds !== undefined) {
+      if (!Array.isArray(body.itemIds) || !body.itemIds.every((value) => Number.isInteger(value))) {
+        return invalid(c, 'Ordre invalide.');
+      }
+      if (!store.reorderListItems(id, body.itemIds as number[])) {
+        return invalid(c, 'L’ordre doit reprendre exactement les exercices de la liste.');
+      }
+    }
+    if (changes.name !== undefined || changes.description !== undefined) store.updateList(id, changes);
+    return c.json(store.getList(id));
+  });
+
+  app.delete('/api/lists/:id', (c) => {
+    if (!store.deleteList(c.req.param('id'))) return listNotFound(c);
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/lists/:id/items', async (c) => {
+    const id = c.req.param('id');
+    const list = store.getList(id);
+    if (!list) return listNotFound(c);
+    const body = await readBody(c);
+    if (!body) return invalid(c, 'Corps de requête invalide.');
+
+    const resolved = resolveItems(getCatalog(), [{ exerciseId: body.exerciseId, parts: body.parts }], 'Exercice manquant.');
+    if (!resolved.ok) return c.json({ error: resolved.message }, resolved.status);
+    const [item] = resolved.items as [SessionItemInput];
+
+    // Déjà dans la liste : on complète les sous-questions plutôt que de doubler l'exercice.
+    const existing = list.items.find((entry) => entry.exerciseId === item.exerciseId);
+    if (existing) {
+      const exercise = getCatalog().exercises.find((entry) => entry.id === item.exerciseId)!;
+      const merged = cleanParts(exercise, [...existing.parts, ...item.parts]);
+      store.setListItemParts(id, existing.id, merged);
+    } else {
+      store.addListItem(id, item.exerciseId, item.parts);
+    }
+    return c.json(store.getList(id), 201);
+  });
+
+  app.put('/api/lists/:id/items/:itemId', async (c) => {
+    const id = c.req.param('id');
+    const list = store.getList(id);
+    if (!list) return listNotFound(c);
+    const itemId = Number(c.req.param('itemId'));
+    const entry = list.items.find((item) => item.id === itemId);
+    if (!entry) return notFound(c, 'Exercice absent de la liste.');
+    const body = await readBody(c);
+    if (!body) return invalid(c, 'Corps de requête invalide.');
+
+    const exercise = getCatalog().exercises.find((item) => item.id === entry.exerciseId);
+    if (!exercise) return notFound(c, 'Cet exercice n’existe plus dans le catalogue.');
+    const parts = cleanParts(exercise, body.parts);
+    if (exercise.parts.length > 0 && parts.length === 0) {
+      return invalid(c, 'Garde au moins une sous-question, ou retire l’exercice de la liste.');
+    }
+    store.setListItemParts(id, itemId, parts);
+    return c.json(store.getList(id));
+  });
+
+  app.delete('/api/lists/:id/items/:itemId', (c) => {
+    const id = c.req.param('id');
+    if (!store.getList(id)) return listNotFound(c);
+    if (!store.removeListItem(id, Number(c.req.param('itemId')))) return notFound(c, 'Exercice absent de la liste.');
+    return c.json(store.getList(id));
+  });
+
+  app.post('/api/lists/:id/sessions', async (c) => {
+    const id = c.req.param('id');
+    const list = store.getList(id);
+    if (!list) return listNotFound(c);
+    const body = (await readBody(c)) ?? {};
+    const mode = parseMode(body.mode, 'step');
+    if (!mode) return invalid(c, 'Mode attendu : step ou all.');
+
+    // Les exercices disparus du catalogue sont ignorés ; le reste garde l'ordre de la liste.
+    const catalog = getCatalog();
+    const items: SessionItemInput[] = [];
+    for (const entry of list.items) {
+      const exercise = catalog.exercises.find((item) => item.id === entry.exerciseId);
+      if (!exercise) continue;
+      const parts = cleanParts(exercise, entry.parts);
+      if (exercise.parts.length > 0 && parts.length === 0) continue;
+      items.push({ exerciseId: exercise.id, parts });
+    }
+    if (items.length === 0) return invalid(c, 'Cette liste ne contient plus aucun exercice utilisable.');
+
+    const session = store.createSession(mode, items, id);
+    return c.json({ id: session.id, mode: session.mode, createdAt: session.createdAt, listId: id }, 201);
   });
 
   app.all('/api/*', (c) => notFound(c, 'Route inconnue.'));

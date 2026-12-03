@@ -1,0 +1,17 @@
+.wordmark {
+  display: block;
+  height: 100%;
+  width: auto;
+}
+
+.marker {
+  fill: var(--marker);
+}
+
+.matu {
+  fill: var(--ink);
+}
+
+.drill {
+  fill: var(--accent);
+}

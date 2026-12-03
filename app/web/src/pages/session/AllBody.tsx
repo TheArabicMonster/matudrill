@@ -1,4 +1,4 @@
-import { Eye, Info } from 'lucide-react';
+import { Eye, EyeOff, Info } from 'lucide-react';
 
 import { EditableCrop } from '../../components/EditableCrop';
 import { StatusPill } from '../../components/ui';
@@ -8,28 +8,41 @@ import { answerSlot, questionSlot, solutionSlot, statementSlot } from '../../lib
 import type { Part, ResultValue } from '../../types';
 import { EvalButtons } from './EvalButtons';
 import { answerPage } from './StepBody';
-import { keyOf, type SessionView } from './view';
+import { allRevealed as isAllRevealed, keyOf, revealableLabels, type SessionView } from './view';
 import s from './SessionPage.module.css';
 
 export function AllBody({ view }: { view: SessionView }) {
-  const { exercise, subject, parts, revealed, editing, saving } = view;
-  const revealable = parts.filter((label) => exercise.parts.find((part) => part.label === label)?.answer);
-  const allRevealed =
-    revealable.length === 0 || revealable.every((label) => revealed[keyOf(exercise.id, label)] === true);
+  const { exercise, subject, parts, results, revealed, editing, saving } = view;
+  const hasRevealable = revealableLabels(exercise, parts).length > 0;
+  const allRevealed = isAllRevealed(exercise, parts, revealed);
+  const single = parts.length === 0;
+  const globalRevealed = revealed[keyOf(exercise.id, null)] === true;
 
   return (
     <>
       <div className={s.allHead}>
         <h2 className={s.allTitle}>Énoncé</h2>
-        <button
-          type="button"
-          className={cx(u.btn, u.secondary)}
-          onClick={view.revealAll}
-          disabled={allRevealed}
-        >
-          <Eye size={16} strokeWidth={2} aria-hidden="true" />
-          Tout révéler
-        </button>
+        {hasRevealable ? (
+          <button
+            type="button"
+            className={cx(u.btn, u.secondary)}
+            onClick={allRevealed ? view.hideAll : view.revealAll}
+            aria-pressed={allRevealed}
+          >
+            {allRevealed ? (
+              <EyeOff size={16} strokeWidth={2} aria-hidden="true" />
+            ) : (
+              <Eye size={16} strokeWidth={2} aria-hidden="true" />
+            )}
+            {single
+              ? allRevealed
+                ? 'Cacher la solution'
+                : 'Révéler la solution'
+              : allRevealed
+                ? 'Tout cacher'
+                : 'Tout révéler'}
+          </button>
+        ) : null}
       </div>
 
       <div className={s.statement}>
@@ -59,7 +72,15 @@ export function AllBody({ view }: { view: SessionView }) {
       {parts.length === 0 ? (
         <section className={s.partBlock} aria-label="Auto-évaluation de l’exercice">
           <h3 className="visually-hidden">Sous-question unique</h3>
-          {exercise.solution && exercise.solution.crops.length > 0 ? (
+          {exercise.solution && exercise.solution.crops.length > 0 && !globalRevealed ? (
+            <div className={s.hiddenSolution}>
+              <span className={s.hiddenText}>Solution masquée</span>
+              <button type="button" className={cx(u.btn, u.secondary)} onClick={() => view.reveal(null)}>
+                <Eye size={16} strokeWidth={2} aria-hidden="true" />
+                Révéler
+              </button>
+            </div>
+          ) : exercise.solution && exercise.solution.crops.length > 0 ? (
             <div className={s.solutionRow}>
               <span className={s.solutionLabel}>Solution</span>
               <div className={s.solutionCrops}>
@@ -89,7 +110,9 @@ export function AllBody({ view }: { view: SessionView }) {
                 : 'Pas de solution fournie pour cet exercice — auto-évalue avec ta démarche.'}
             </p>
           )}
-          <EvalRow view={view} label={null} />
+          {!hasRevealable || globalRevealed || results[keyOf(exercise.id, null)] !== undefined ? (
+            <EvalRow view={view} label={null} />
+          ) : null}
         </section>
       ) : (
         parts.map((label) => {
@@ -166,7 +189,7 @@ export function AllBody({ view }: { view: SessionView }) {
                 </div>
               )}
 
-              {!hasAnswer || isRevealed ? <EvalRow view={view} label={label} /> : null}
+              {!hasAnswer || isRevealed || results[key] !== undefined ? <EvalRow view={view} label={label} /> : null}
             </section>
           );
         })

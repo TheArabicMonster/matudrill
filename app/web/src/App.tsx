@@ -9,6 +9,7 @@ import { cx } from './lib/cx';
 import { ImportExercisePage } from './pages/import/ImportExercisePage';
 import { ImportPage } from './pages/import/ImportPage';
 import { LibraryPage } from './pages/library/LibraryPage';
+import { ListDetailPage, ListsPage } from './pages/lists/ListsPage';
 import { SessionEndPage } from './pages/session/SessionEndPage';
 import { SessionPage } from './pages/session/SessionPage';
 import s from './App.module.css';
@@ -59,6 +60,22 @@ export default function App() {
           element={
             <Shell>
               <LibraryPage />
+            </Shell>
+          }
+        />
+        <Route
+          path="/listes"
+          element={
+            <Shell>
+              <ListsPage />
+            </Shell>
+          }
+        />
+        <Route
+          path="/listes/:id"
+          element={
+            <Shell>
+              <ListDetailPage />
             </Shell>
           }
         />

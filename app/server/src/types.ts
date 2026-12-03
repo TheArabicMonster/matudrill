@@ -115,6 +115,32 @@ export interface Session {
   mode: SessionMode;
   createdAt: string;
   finishedAt: string | null;
+  /** Liste d'exercices qui a lancé la session, null pour une sélection libre. */
+  listId: string | null;
+}
+
+export interface ExerciseList {
+  id: string;
+  name: string;
+  description: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExerciseListSummary extends ExerciseList {
+  exerciseCount: number;
+  partCount: number;
+}
+
+export interface ExerciseListItem {
+  id: number;
+  exerciseId: string;
+  parts: string[];
+  position: number;
+}
+
+export interface ExerciseListDetail extends ExerciseListSummary {
+  items: ExerciseListItem[];
 }
 
 export interface SessionItem {
