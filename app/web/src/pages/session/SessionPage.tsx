@@ -22,7 +22,7 @@ import type {
 import { AllBody } from './AllBody';
 import { StepBody } from './StepBody';
 import { TimerControl } from './TimerControl';
-import { isComplete, keyOf, type Results, type SessionView } from './view';
+import { isComplete, keyOf, revealableLabels, setAllRevealed, type Results, type SessionView } from './view';
 import s from './SessionPage.module.css';
 
 interface Loaded {
@@ -188,12 +188,12 @@ function SessionRunner({ catalog, session, summary }: Loaded) {
 
   const revealAll = useCallback(() => {
     if (!exercise) return;
-    setRevealed((previous) => {
-      const next = { ...previous };
-      next[keyOf(exercise.id, null)] = true;
-      for (const label of current?.parts ?? []) next[keyOf(exercise.id, label)] = true;
-      return next;
-    });
+    setRevealed((previous) => setAllRevealed(previous, exercise.id, current?.parts ?? [], true));
+  }, [exercise, current]);
+
+  const hideAll = useCallback(() => {
+    if (!exercise) return;
+    setRevealed((previous) => setAllRevealed(previous, exercise.id, current?.parts ?? [], false));
   }, [exercise, current]);
 
   const setEditingFor = useCallback(
@@ -318,12 +318,11 @@ function SessionRunner({ catalog, session, summary }: Loaded) {
       reveal(label);
       return;
     }
-    const candidates = current.parts.filter(
-      (label) => exercise.parts.find((part) => part.label === label)?.answer,
+    const pending = revealableLabels(exercise, current.parts).filter(
+      (label) => !revealed[keyOf(exercise.id, label)],
     );
-    const pending = candidates.filter((label) => !revealed[keyOf(exercise.id, label)]);
     const target = pending.find((label) => label === activePart) ?? pending[0];
-    if (target) reveal(target);
+    if (target !== undefined) reveal(target);
   }, [activePart, current, exercise, mode, partIndex, reveal, revealed]);
 
   const pick = useCallback(
@@ -339,7 +338,9 @@ function SessionRunner({ catalog, session, summary }: Loaded) {
       const label = activePart ?? current.parts[0] ?? null;
       const part = exercise.parts.find((item) => item.label === label);
       const ready =
-        label === null || !part?.answer || revealed[keyOf(exercise.id, label)] === true;
+        label === null
+          ? revealed[keyOf(exercise.id, null)] === true || revealableLabels(exercise, []).length === 0
+          : !part?.answer || revealed[keyOf(exercise.id, label)] === true;
       if (ready) void evaluate(label, value);
     },
     [activePart, current, evaluate, exercise, mode, partIndex, revealed],
@@ -445,6 +446,7 @@ function SessionRunner({ catalog, session, summary }: Loaded) {
     setActivePart,
     reveal,
     revealAll,
+    hideAll,
     evaluate: (label, value) => void evaluate(label, value),
     setEditing: setEditingFor,
     retry,
@@ -503,7 +505,7 @@ function SessionRunner({ catalog, session, summary }: Loaded) {
       </header>
 
       <main id="contenu" className={s.main}>
-        {mode === 'step' ? (
+        {mode === 'step' && labels.length > 0 ? (
           <div className={s.progress}>
             <div className={s.segments} aria-hidden="true">
               {segments.map((label, segmentIndex) => {
