@@ -20,3 +20,7 @@ design/
 # Documentation de travail non publiée (seul le README est versionné).
 *.md
 !/README.md
+
+# Secrets de déploiement (LINK_SECRET…).
+.env
+.env.*
