@@ -565,7 +565,7 @@ function ExerciseRow({
         <StatusPill status={exercise.status} />
       </span>
       <span className={cx(s.attempt, !lastAttempt && s.attemptMuted)}>
-        <span className={s.attemptLine}>{lastAttempt ? `Tenté le ${lastAttempt}` : 'Pas encore tenté'}</span>
+        <span className={s.attemptLine}>{lastAttempt ? `Tenté le ${lastAttempt}` : 'Pas tenté'}</span>
         {lastDuration ? <span className={s.attemptLine}>· {lastDuration}</span> : null}
       </span>
       <button
