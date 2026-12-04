@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Crop, Exercise } from '../../types';
-import { allRevealed, keyOf, revealableLabels, setAllRevealed } from './view';
+import { allRevealed, keyOf, revealableLabels, setAllRevealed, setOneRevealed } from './view';
 
 const crop: Crop = { src: 'x.png', w: 10, h: 10 };
 
@@ -69,5 +69,42 @@ describe('révéler puis re-cacher', () => {
     const single = exercise({ parts: [], solution: null });
     expect(revealableLabels(single, [])).toEqual([]);
     expect(allRevealed(single, [], {})).toBe(false);
+  });
+});
+
+describe('révéler et cacher une seule réponse', () => {
+  const ex = exercise();
+  const parts = ['a', 'b', 'c'];
+
+  it('révèle puis re-cache une seule clé sans toucher aux autres', () => {
+    let revealed = setAllRevealed({}, ex.id, parts, true);
+    revealed = setOneRevealed(revealed, ex.id, 'b', false);
+    expect(revealed[keyOf(ex.id, 'a')]).toBe(true);
+    expect(revealed[keyOf(ex.id, 'b')]).toBe(false);
+    expect(revealed[keyOf(ex.id, 'c')]).toBe(true);
+
+    revealed = setOneRevealed(revealed, ex.id, 'b', true);
+    expect(allRevealed(ex, parts, revealed)).toBe(true);
+  });
+
+  it('un seul « cacher » suffit à repasser en « pas tout révélé »', () => {
+    const all = setAllRevealed({}, ex.id, parts, true);
+    expect(allRevealed(ex, parts, all)).toBe(true);
+    expect(allRevealed(ex, parts, setOneRevealed(all, ex.id, 'a', false))).toBe(false);
+  });
+
+  it('ne modifie pas l’objet d’origine ni les autres exercices', () => {
+    const other = { [keyOf('algebre-1.2', 'a')]: true };
+    const next = setOneRevealed(other, ex.id, 'a', true);
+    expect(other[keyOf(ex.id, 'a')]).toBeUndefined();
+    expect(next[keyOf('algebre-1.2', 'a')]).toBe(true);
+  });
+
+  it('gère la solution globale d’un exercice sans sous-parties', () => {
+    const single = exercise({ parts: [], solution: { crops: [crop], pages: [2], finalOnly: false } });
+    let revealed = setOneRevealed({}, single.id, null, true);
+    expect(allRevealed(single, [], revealed)).toBe(true);
+    revealed = setOneRevealed(revealed, single.id, null, false);
+    expect(allRevealed(single, [], revealed)).toBe(false);
   });
 });

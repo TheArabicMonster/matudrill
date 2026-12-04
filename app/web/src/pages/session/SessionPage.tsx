@@ -22,7 +22,15 @@ import type {
 import { AllBody } from './AllBody';
 import { StepBody } from './StepBody';
 import { TimerControl } from './TimerControl';
-import { isComplete, keyOf, revealableLabels, setAllRevealed, type Results, type SessionView } from './view';
+import {
+  isComplete,
+  keyOf,
+  revealableLabels,
+  setAllRevealed,
+  setOneRevealed,
+  type Results,
+  type SessionView,
+} from './view';
 import s from './SessionPage.module.css';
 
 interface Loaded {
@@ -181,7 +189,15 @@ function SessionRunner({ catalog, session, summary }: Loaded) {
   const reveal = useCallback(
     (label: string | null) => {
       if (!exercise) return;
-      setRevealed((previous) => ({ ...previous, [keyOf(exercise.id, label)]: true }));
+      setRevealed((previous) => setOneRevealed(previous, exercise.id, label, true));
+    },
+    [exercise],
+  );
+
+  const hide = useCallback(
+    (label: string | null) => {
+      if (!exercise) return;
+      setRevealed((previous) => setOneRevealed(previous, exercise.id, label, false));
     },
     [exercise],
   );
@@ -445,6 +461,7 @@ function SessionRunner({ catalog, session, summary }: Loaded) {
     activePart,
     setActivePart,
     reveal,
+    hide,
     revealAll,
     hideAll,
     evaluate: (label, value) => void evaluate(label, value),

@@ -19,6 +19,8 @@ export interface SessionView {
   activePart: string | null;
   setActivePart: (label: string | null) => void;
   reveal: (label: string | null) => void;
+  /** Re-cache la réponse d'une sous-question (ou la solution globale pour `null`). */
+  hide: (label: string | null) => void;
   revealAll: () => void;
   hideAll: () => void;
   evaluate: (label: string | null, result: ResultValue) => void;
@@ -52,6 +54,16 @@ export function allRevealed(
 ): boolean {
   const labels = revealableLabels(exercise, parts);
   return labels.length > 0 && labels.every((label) => revealed[keyOf(exercise.id, label)] === true);
+}
+
+/** Révèle (`true`) ou re-cache (`false`) une seule réponse, sans toucher aux autres. */
+export function setOneRevealed(
+  previous: Record<string, boolean>,
+  exerciseId: string,
+  label: string | null,
+  value: boolean,
+): Record<string, boolean> {
+  return { ...previous, [keyOf(exerciseId, label)]: value };
 }
 
 /**

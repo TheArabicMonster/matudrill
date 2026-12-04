@@ -201,7 +201,7 @@ export function SessionCart({
         <p className={s.modeText}>
           {mode === 'step'
             ? 'Une sous-question à la fois, solution après chaque réponse.'
-            : 'Toutes les sous-questions, solutions révélables une par une.'}
+            : 'Toutes les questions sur un seul écran, réponses révélables et re-cachables une par une.'}
         </p>
       </div>
 
