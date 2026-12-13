@@ -22,6 +22,7 @@ import {
 } from './links.js';
 import { PAGE_DPI, PdfError, PdfService } from './pdf.js';
 import { resolveNumbers } from './resolve-numbers.js';
+import { computeSheet } from './sheet.js';
 import { deriveStatus } from './status.js';
 import type {
   AttemptInput,
@@ -139,6 +140,7 @@ function mergeExercises(catalog: Catalog, store: Store): MergedExercise[] {
     const merged = applyCropOverrides(exercise, overrides.get(exercise.id) ?? []);
     return {
       ...merged,
+      sheet: computeSheet(merged),
       manualSlots: merged.manualSlots ?? [],
       status: entry ? deriveStatus(entry.results) : 'todo',
       lastAttemptAt: entry?.lastAttemptAt ?? null,
@@ -800,6 +802,37 @@ export function createApp(deps: AppDeps): Hono {
   });
   app.get('/crops-override/*', serveStatic({ root: appDataDir }));
   app.get('/crops-override/*', (c) => c.text('Découpe introuvable.', 404));
+
+  // Exercice d'un seul tenant (énoncé, figure et sous-questions), rendu à la
+  // demande depuis le PDF. Seuls les cadres calculés par `computeSheet` sont servis.
+  const sheetsDir = join(appDataDir, 'sheets');
+  app.get('/sheets/:id/:page/:file', async (c) => {
+    const catalog = getCatalog();
+    const base = catalog.exercises.find((item) => item.id === c.req.param('id'));
+    if (!base) return c.text('Exercice inconnu.', 404);
+    const exercise = applyCropOverrides(
+      base,
+      store.getAllCropSlots().filter((row) => row.exerciseId === base.id),
+    );
+    const src = `sheets/${exercise.id}/${c.req.param('page')}/${c.req.param('file')}`;
+    const sheet = computeSheet(exercise).find((item) => item.src === src);
+    if (!sheet || !sheet.rect || sheet.page === undefined) return c.text('Image introuvable.', 404);
+    const subject = catalog.subjects.find((item) => item.id === exercise.subject);
+    if (!subject) return c.text('Matière inconnue.', 404);
+
+    try {
+      const pdfPath = pdf.pdfPath(subject.pdf);
+      const name = `${exercise.id}-p${sheet.page}-${c.req.param('file')}`.replace(/[^A-Za-z0-9._-]+/g, '-');
+      const file = await pdf.renderSheet(pdfPath, sheet.page, sheet.rect, sheetsDir, name);
+      c.header('Content-Type', 'image/png');
+      c.header('Cache-Control', 'public, max-age=31536000, immutable');
+      return c.body(readFileSync(file));
+    } catch (error) {
+      console.error('[matudrill] rendu de l’exercice impossible', error);
+      return c.text('Rendu de l’exercice impossible.', 500);
+    }
+  });
+  app.get('/sheets/*', (c) => c.text('Image introuvable.', 404));
 
   // Front compilé + repli SPA.
   const webDist = deps.webDist;

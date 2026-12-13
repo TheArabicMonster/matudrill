@@ -48,6 +48,8 @@ export interface Exercise {
   verified?: boolean;
   /** Emplacements recadrés à la main (« statement:0 », « answer:a »…). */
   manualSlots?: string[];
+  /** Énoncé et sous-questions d'un seul tenant, une image par page (calculé par le serveur). */
+  sheet?: Crop[];
 }
 
 export interface Section {

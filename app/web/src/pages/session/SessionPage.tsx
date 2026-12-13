@@ -25,6 +25,7 @@ import { TimerControl } from './TimerControl';
 import {
   isComplete,
   keyOf,
+  evaluableLabels,
   revealableLabels,
   setAllRevealed,
   setOneRevealed,
@@ -351,12 +352,14 @@ function SessionRunner({ catalog, session, summary }: Loaded) {
         if (ready) void evaluate(label, value);
         return;
       }
-      const label = activePart ?? current.parts[0] ?? null;
+      // Mode « tout afficher » : seules les sous-questions qui ont une ligne d'évaluation.
+      const evaluable = evaluableLabels(exercise, current.parts);
+      const label = evaluable.includes(activePart) ? activePart : (evaluable[0] ?? null);
       const part = exercise.parts.find((item) => item.label === label);
+      const globalOpen =
+        revealed[keyOf(exercise.id, null)] === true || !revealableLabels(exercise, current.parts).includes(null);
       const ready =
-        label === null
-          ? revealed[keyOf(exercise.id, null)] === true || revealableLabels(exercise, []).length === 0
-          : !part?.answer || revealed[keyOf(exercise.id, label)] === true;
+        label === null || !part?.answer ? globalOpen : revealed[keyOf(exercise.id, label)] === true;
       if (ready) void evaluate(label, value);
     },
     [activePart, current, evaluate, exercise, mode, partIndex, revealed],

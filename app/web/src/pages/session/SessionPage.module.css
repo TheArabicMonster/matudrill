@@ -456,6 +456,15 @@
   max-width: 100%;
 }
 
+/* Corrigé non séparé : une ligne d'auto-évaluation par sous-question. */
+.evalPart {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 0 0;
+}
+
 .answers {
   display: flex;
   flex-direction: column;

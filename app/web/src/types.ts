@@ -50,6 +50,8 @@ export interface Exercise {
   lastElapsedMs: number | null;
   /** Emplacements recadrés à la main : « statement:0 », « answer:a »… */
   manualSlots: string[];
+  /** Énoncé, figure et sous-questions d'un seul tenant, une image par page. */
+  sheet?: Crop[];
 }
 
 export interface Section {
