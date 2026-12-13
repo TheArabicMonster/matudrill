@@ -205,6 +205,38 @@ export class PdfService {
     return { src: `crops-override/${name}`, w: size.w, h: size.h };
   }
 
+  /**
+   * Image d'un exercice entier (énoncé + questions) à 150 dpi, rendue une
+   * seule fois puis gardée dans `dir/name` : le nom porte déjà le cadre.
+   */
+  async renderSheet(pdfPath: string, page: number, rect: [number, number, number, number], dir: string, name: string): Promise<string> {
+    if (!SAFE_ID.test(name)) throw new PdfError('Nom d’image invalide.', 400);
+    const target = join(dir, name);
+    const existing = this.pending.get(target);
+    if (existing) return existing;
+    if (existsSync(target)) return target;
+
+    const [x0, y0, x1, y1] = rect;
+    const left = pxFromPt(x0, CROP_DPI);
+    const top = pxFromPt(y0, CROP_DPI);
+    const width = Math.max(pxFromPt(x1, CROP_DPI) - left, 1);
+    const height = Math.max(pxFromPt(y1, CROP_DPI) - top, 1);
+    mkdirSync(dir, { recursive: true });
+    const job = this.render(
+      pdfPath,
+      ['-r', String(CROP_DPI), '-x', String(left), '-y', String(top), '-W', String(width), '-H', String(height)],
+      page,
+      target,
+      name,
+    )
+      .then(() => target)
+      .finally(() => {
+        this.pending.delete(target);
+      });
+    this.pending.set(target, job);
+    return job;
+  }
+
   /** Efface une découpe remplacée ou annulée (nom vérifié, jamais hors du dossier). */
   removeCrop(src: string): void {
     const name = basename(src);

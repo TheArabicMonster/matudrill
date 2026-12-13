@@ -22,7 +22,16 @@ import type {
 import { AllBody } from './AllBody';
 import { StepBody } from './StepBody';
 import { TimerControl } from './TimerControl';
-import { isComplete, keyOf, revealableLabels, setAllRevealed, type Results, type SessionView } from './view';
+import {
+  isComplete,
+  keyOf,
+  evaluableLabels,
+  revealableLabels,
+  setAllRevealed,
+  setOneRevealed,
+  type Results,
+  type SessionView,
+} from './view';
 import s from './SessionPage.module.css';
 
 interface Loaded {
@@ -181,7 +190,15 @@ function SessionRunner({ catalog, session, summary }: Loaded) {
   const reveal = useCallback(
     (label: string | null) => {
       if (!exercise) return;
-      setRevealed((previous) => ({ ...previous, [keyOf(exercise.id, label)]: true }));
+      setRevealed((previous) => setOneRevealed(previous, exercise.id, label, true));
+    },
+    [exercise],
+  );
+
+  const hide = useCallback(
+    (label: string | null) => {
+      if (!exercise) return;
+      setRevealed((previous) => setOneRevealed(previous, exercise.id, label, false));
     },
     [exercise],
   );
@@ -335,12 +352,14 @@ function SessionRunner({ catalog, session, summary }: Loaded) {
         if (ready) void evaluate(label, value);
         return;
       }
-      const label = activePart ?? current.parts[0] ?? null;
+      // Mode « tout afficher » : seules les sous-questions qui ont une ligne d'évaluation.
+      const evaluable = evaluableLabels(exercise, current.parts);
+      const label = evaluable.includes(activePart) ? activePart : (evaluable[0] ?? null);
       const part = exercise.parts.find((item) => item.label === label);
+      const globalOpen =
+        revealed[keyOf(exercise.id, null)] === true || !revealableLabels(exercise, current.parts).includes(null);
       const ready =
-        label === null
-          ? revealed[keyOf(exercise.id, null)] === true || revealableLabels(exercise, []).length === 0
-          : !part?.answer || revealed[keyOf(exercise.id, label)] === true;
+        label === null || !part?.answer ? globalOpen : revealed[keyOf(exercise.id, label)] === true;
       if (ready) void evaluate(label, value);
     },
     [activePart, current, evaluate, exercise, mode, partIndex, revealed],
@@ -445,6 +464,7 @@ function SessionRunner({ catalog, session, summary }: Loaded) {
     activePart,
     setActivePart,
     reveal,
+    hide,
     revealAll,
     hideAll,
     evaluate: (label, value) => void evaluate(label, value),

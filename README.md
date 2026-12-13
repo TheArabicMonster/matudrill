@@ -14,7 +14,7 @@ tout PDF de mise en page comparable, placé dans `pdfs/`.
   filtre « à revoir », sélection par numéro (`1.3–1.8, 2.4`), panier de session
   persistant.
 - **Session** en mode *pas à pas* (énoncé, solution, auto-évaluation juste /
-  partiel / faux) ou *tout afficher* (solutions révélables une par une).
+  partiel / faux) ou *tout afficher* (l'énoncé et toutes les questions d'un seul tenant, réponses révélables et re-cachables une par une).
 - **Chronomètre** par exercice, mis en pause quand l'onglet passe en arrière-plan.
 - **Bilan** de fin de session : exercices à revoir, temps par exercice.
 - **Import** : file des découpes douteuses, vérification et recadrage manuel
